@@ -1,0 +1,30 @@
+[Unit]
+Description=Speaking Lab
+After=network.target
+
+[Service]
+Type=simple
+User=speaking-lab
+Group=speaking-lab
+WorkingDirectory=/opt/speaking-lab
+StateDirectory=speaking-lab
+StateDirectoryMode=0700
+Environment=SPEAKING_DATA_DIR=/var/lib/speaking-lab
+EnvironmentFile=/etc/speaking-lab.env
+ExecStart=/usr/local/bin/bun apps/server/index.ts
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+LimitCORE=0
+MemoryHigh=450M
+MemoryMax=800M
+TasksMax=64
+CPUQuota=100%
+
+[Install]
+WantedBy=multi-user.target

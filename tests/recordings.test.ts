@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import assert from 'node:assert/strict'
@@ -148,4 +149,29 @@ test('another service cannot reset active media work, but release permits restar
   const resumed = await restart()
   assert.equal(resumed.status(id), 'manual')
   assert.equal(files().length, 2)
+})
+
+test('device verbatim imports are tied to original bytes and cannot overwrite evidence', async t => {
+  const { api } = fixture(t)
+  const { id } = await (await api.request('/', upload())).json()
+  const file = await (await api.request('/' + id)).json()
+  assert.equal(file.audioSha256, createHash('sha256').update(wav()).digest('hex'))
+  const payload = { schema: 'speaking-lab.timed-transcript.v1', mode: 'verbatim',
+    audioSha256: file.audioSha256, version: 'cohere-nano/android/q8/pinned', spans: result.spans }
+  const load = (body: unknown) => api.request('/' + id + '/recognized', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+  assert.equal((await load({ ...payload, audioSha256: 'other-file' })).status, 400)
+  assert.equal((await load({ ...payload, mode: 'clean' })).status, 400)
+  assert.equal((await load({ ...payload, spans: [{ startMs: 0, endMs: 1200, text: 'overshoot' }] })).status, 400)
+  const editSpan = { speaker: 'user', text: 'My edit', startMs: 0, endMs: 1000 }
+  assert.equal((await api.request('/' + id + '/spans', edit(0, [editSpan]))).status, 200)
+  const imported = await load(payload)
+  assert.equal(imported.status, 201)
+  const detail = await imported.json()
+  assert.equal(detail.raw[0].speaker, 'unknown')
+  assert.equal(detail.raw[0].words.length, 1)
+  assert.equal(detail.spans[0].text, 'My edit')
+  assert.equal(detail.analysisVersion, 'edge:verbatim-v1:cohere-nano/android/q8/pinned')
+  assert.equal((await load(payload)).status, 409)
 })

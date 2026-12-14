@@ -5,6 +5,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { createApp } from './app.ts'
 import { createStore } from './store.ts'
+import { localCohere } from './cohere-asr.ts'
 import { createRecordingRoutes } from './recordings.ts'
 import { startUploadServer } from './upload.ts'
 import { openAI } from './openai.ts'
@@ -21,10 +22,9 @@ mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 })
 const store = createStore(dbPath)
 const key = process.env.OPENAI_API_KEY?.trim()
 const model = process.env.OPENAI_MODEL?.trim()
+const cohereModel = process.env.SPEAKING_COHERE_GGUF?.trim()
 const recordings = createRecordingRoutes({
-  dbPath,
-  modelPath: process.env.SPEAKING_ASR_MODEL?.trim() || undefined,
-  python: process.env.SPEAKING_PYTHON?.trim() || undefined,
+  dbPath, transcribe: cohereModel ? localCohere(cohereModel, process.env.SPEAKING_TRANSCRIBE_CLI?.trim() || undefined) : undefined,
 })
 const uploadServer = startUploadServer(recordings)
 const api = createApp({

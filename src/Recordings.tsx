@@ -64,12 +64,32 @@ export default function Recordings({ onTrain }: { onTrain: (sessionId: string) =
         <p className="step">{label(selected.protocol)} · {selected.capture === 'headset' ? '只录本人' : '外放对话'} · {states[selected.status]}</p>
         <h2>{timestamp(selected.createdAt)} · {(selected.durationMs / 1000).toFixed(1)} 秒</h2>
         {pending(selected) && <p role="status">正在本机排队或转录，可离开此页，任务会在服务运行时继续。</p>}
-        {selected.status === 'failed' && <p className="error">本地转录失败或未识别出发言。请核对模型目录和 Python 环境，也可以直接手动校对。</p>}
+        {selected.status === 'failed' && <p className="error">本地转录失败或未识别出发言。请核对 Cohere GGUF 文件和本地转录程序，也可以导入端侧结果或手动校对。</p>}
         {library.asr && ['failed', 'manual'].includes(selected.status) &&
           <button className="secondary" disabled={busy} onClick={() => void run(async () => {
             await api('/' + selected.id + '/retry', { method: 'POST' })
             await load(selected.id)
           })}>本地转录（保留已存校对）</button>}
+        {!selected.raw && !pending(selected) && <details>
+          <summary>导入设备上的逐字转录</summary>
+          <p className="muted">选择与本录音配对的 JSON。已保存的人工校对会保留；请先保存未提交的编辑。</p>
+          <form onSubmit={event => {
+            event.preventDefault()
+            const file = new FormData(event.currentTarget).get('transcript')
+            if (!(file instanceof File)) return
+            void run(async () => {
+              if (file.size > 4 * 1024 * 1024) throw new Error('转录结果过大。')
+              await api('/' + selected.id + '/recognized', {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: file,
+              })
+              await load(selected.id)
+              setNotice('已导入逐字转录，没有覆盖已保存的人工校对。')
+            })
+          }}>
+            <label>设备转录 JSON<input type="file" name="transcript" accept=".json,application/json" required /></label>
+            <button className="secondary" disabled={busy}>导入逐字转录</button>
+          </form>
+        </details>}
         <Editor key={selected.id + ':' + selected.revision + ':' + selected.status} item={selected} samples={library.recordings}
           onTrain={onTrain} onSave={() => load(selected.id)} />
       </section>
@@ -82,7 +102,7 @@ export default function Recordings({ onTrain }: { onTrain: (sessionId: string) =
     </> : <>
       <section className="panel">
         <p className="step">录音 / 导入</p><h2>从原音里找一句话</h2>
-        <p className="muted">支持 WAV、M4A、MP3、FLAC、Ogg、WebM。{library && <>{Math.round(library.maxBytes / 1048576)} MiB、{library.maxDurationMs / 60000} 分钟以内。{library.asr ? '导入后在本机自动转录。' : '未配置本地语音模型，可听录音、手动标记。'}</>}</p>
+        <p className="muted">支持 WAV、M4A、MP3、FLAC、Ogg、WebM。{library && <>{Math.round(library.maxBytes / 1048576)} MiB、{library.maxDurationMs / 60000} 分钟以内。{library.asr ? '导入后在本机自动转录。' : '未配置本地语音模型，仍可听录音、手动标记或导入设备逐字转录。'}</>}</p>
         <form onSubmit={event => {
           event.preventDefault()
           const file = input.current?.files?.[0]

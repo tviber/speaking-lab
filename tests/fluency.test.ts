@@ -77,3 +77,13 @@ test('local benchmark rejects a misplaced pause even if gap count is unchanged',
     assert.equal(JSON.parse(result.stdout).reports[0].missedPauses, 1)
   } finally { rmSync(dir, { recursive:true, force:true }) }
 })
+
+test('an imported phrase spanning many words does not masquerade as word-level alignment', () => {
+  const text = 'This is a conversation where one timestamp covers many words and we cannot tell which of those words were separated by gaps.'
+  const whole = { startMs: 0, endMs: 15_000, text }
+  const report = analyzeFluency([{ ...whole, speaker: 'user', words: [whole] }])
+  assert.ok(report.wpm !== null)
+  assert.equal(report.alignedWords, 0)
+  assert.equal(report.pausesPer100, null)
+  assert.equal(report.reason, 'unaligned')
+})

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { createReadStream, createWriteStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { open, stat } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
@@ -51,7 +51,9 @@ export async function writeUpload(req: Request, path: string, maxBytes: number) 
       reader.releaseLock()
     }
   }
-  await pipeline(chunks(), createWriteStream(path, { flags: 'wx', mode: 0o600 }))
+  const file = await open(path, 'wx', 0o600)
+  try { await pipeline(chunks(), file.createWriteStream()) }
+  finally { await file.close() }
   return { hash: hash.digest('hex'), demuxer: format(prefix) }
 }
 

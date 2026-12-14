@@ -1,23 +1,9 @@
-import { execFile } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import type { DatabaseSync } from 'node:sqlite'
 import { InputError, nonempty, record } from './domain.ts'
 import type { FluencySpan } from './fluency.ts'
 
-const run = promisify(execFile)
-const script = fileURLToPath(new URL('../scripts/transcribe.py', import.meta.url))
 
 export type Transcriber = (file: string, signal: AbortSignal) => Promise<unknown>
-export function localWhisper(modelPath: string, python = 'python3'): Transcriber {
-  return async (file, signal) => {
-    const { stdout } = await run(python, [script, modelPath, file], {
-      signal, maxBuffer: 4 * 1024 * 1024, timeout: 60 * 60_000, killSignal: 'SIGKILL',
-    })
-    return JSON.parse(stdout)
-  }
-}
-
 function segment(value: unknown, duration: number) {
   const { startMs, endMs, text } = record(value)
   if (typeof startMs !== 'number' || !Number.isSafeInteger(startMs) || startMs < 0 ||

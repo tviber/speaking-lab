@@ -45,7 +45,9 @@ function aligned(span: FluencySpan, expected: string[]) {
   for (const word of span.words) {
     if (!valid(word) || word.startMs < lastEnd || word.endMs > span.endMs || typeof word.text !== 'string') return null
     lastEnd = word.endMs
-    if (tokens(word.text).length) result.push(word)
+    const lexicalTokens = tokens(word.text).length
+    if (lexicalTokens > 1) return null // A timed phrase is not a set of word timings.
+    if (lexicalTokens === 1) result.push(word)
   }
   return result.flatMap(w => tokens(w.text)).join(' ') === expected.join(' ') ? result : null
 }

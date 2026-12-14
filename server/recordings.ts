@@ -5,17 +5,17 @@ import { DatabaseSync } from 'node:sqlite'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
-import { InputError, ownSpeech, record } from './domain.ts'
+import { InputError, nonempty, ownSpeech, record } from './domain.ts'
 import { analyzeFluency } from './fluency.ts'
 import type { FluencySpan } from './fluency.ts'
 import { transaction } from './training-db.ts'
 import { MAX_DURATION_MS, MAX_RECORDING_BYTES, makePlayback, playback, writeUpload } from './recordings-media.ts'
-import { localWhisper, spansFrom, startQueue } from './recordings-worker.ts'
+import { spansFrom, startQueue } from './recordings-worker.ts'
 import type { Transcriber } from './recordings-worker.ts'
 
 export { MAX_RECORDING_BYTES }
 type Options = {
-  dbPath: string; maxBytes?: number; maxDurationMs?: number; modelPath?: string; python?: string
+  dbPath: string; maxBytes?: number; maxDurationMs?: number
   transcribe?: Transcriber
 }
 type Row = {
@@ -52,7 +52,7 @@ export function createRecordingRoutes(options: Options) {
 }
 
 function initialize(options: Options, db: DatabaseSync, lock: DatabaseSync, root: string) {
-  const { modelPath, python, maxBytes = MAX_RECORDING_BYTES, maxDurationMs = MAX_DURATION_MS } = options
+  const { transcribe, maxBytes = MAX_RECORDING_BYTES, maxDurationMs = MAX_DURATION_MS } = options
   mkdirSync(root, { recursive: true, mode: 0o700 })
   db.exec(`
     PRAGMA foreign_keys = ON;
@@ -80,7 +80,7 @@ function initialize(options: Options, db: DatabaseSync, lock: DatabaseSync, root
   function detail(id: string) {
     const row = get(id)
     const session = db.prepare('SELECT session_id FROM recording_sessions WHERE recording_id=? ORDER BY rowid DESC LIMIT 1').get(id)
-    return { ...summary(row), sessionId: session?.session_id ?? null, revision: row.revision,
+    return { ...summary(row), audioSha256: row.hash, sessionId: session?.session_id ?? null, revision: row.revision,
       spans: parseSpans(row.spans), raw: row.raw ? parseSpans(row.raw) : null }
   }
 
@@ -95,7 +95,6 @@ function initialize(options: Options, db: DatabaseSync, lock: DatabaseSync, root
     const match = /^([\da-f-]{36})\.(source|wav)$/.exec(file)
     if (match && !status(match[1])) rmSync(join(root, file), { force: true })
   }
-  const transcribe = options.transcribe ?? (modelPath ? localWhisper(modelPath, python) : undefined)
   const queue = startQueue(db, audio, transcribe)
   let active = 0
   async function ingest(req: Request) {
@@ -185,6 +184,29 @@ function initialize(options: Options, db: DatabaseSync, lock: DatabaseSync, root
     const spans = spansFrom(input.spans, row.durationMs, { original: row.raw ? parseSpans(row.raw) : undefined })
     db.prepare('UPDATE recordings SET spans=?, revision=revision+1 WHERE id=?').run(JSON.stringify(spans), row.id)
     return c.json(detail(row.id))
+  })
+  app.put('/:id/recognized', bodyLimit({ maxSize: 4 * 1024 * 1024,
+    onError: c => c.json({ error: '转录结果过大。' }, 413) }), async c => {
+    if (c.req.header('content-type')?.split(';')[0].trim() !== 'application/json') return c.json({ error: '请使用 JSON。' }, 415)
+    const incoming = record(await c.req.json())
+    const item = get(c.req.param('id'))
+    if (incoming.schema !== 'speaking-lab.timed-transcript.v1' || incoming.mode !== 'verbatim') {
+      throw new InputError('需要 v1 格式的逐字转录，不导入口语润色稿。')
+    }
+    if (incoming.audioSha256 !== item.hash) throw new InputError('录音指纹不一致，请核对原文件。')
+    const version = nonempty(incoming.version, 140)
+    if (item.raw || !['manual', 'failed'].includes(item.status)) {
+      return c.json({ error: '已有机器稿或任务正在运行，不覆盖已经保存的证据。' }, 409)
+    }
+    const spans = spansFrom(incoming.spans, item.durationMs, {
+      machineSpeaker: item.capture === 'headset' ? 'user' : 'unknown',
+    })
+    if (!spans.length) throw new InputError('没有可导入的片段。')
+    const json = JSON.stringify(spans)
+    db.prepare(`UPDATE recordings SET status='ready', raw=?, analysisVersion=?,
+      spans=CASE WHEN revision=0 THEN ? ELSE spans END, revision=revision+1
+      WHERE id=?`).run(json, 'edge:verbatim-v1:' + version, json, item.id)
+    return c.json(detail(item.id), 201)
   })
   app.post('/:id/retry', c => {
     const item = get(c.req.param('id'))

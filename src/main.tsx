@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
+import Training from './Training.tsx'
+import Recordings from './Recordings.tsx'
 
 type Status = 'imported' | 'practice' | 'waiting' | 'ready' | 'submitted' | 'completed'
 type Outcome = 'independent' | 'prompted' | 'incorrect' | 'not_observed'
@@ -17,7 +19,7 @@ type Detail = {
 }
 type RetestData = { prompt: string; response: string | null; outcome: Outcome | null }
 type Config = { aiAvailable: boolean; delayHours: number }
-type View = { kind: 'home' } | { kind: 'detail' | 'retest'; id: string }
+type View = { kind: 'home' } | { kind: 'recordings' } | { kind: 'training'; sessionId?: string } | { kind: 'detail' | 'retest'; id: string }
 
 const labels: Record<Status, string> = {
   imported: '待标记', practice: '待练习', waiting: '等待复测', ready: '可复测',
@@ -82,7 +84,7 @@ function Wait({ error, retry }: { error: string; retry: () => void }) {
   return error ? <ErrorNotice text={error} retry={retry} /> : <p role="status">正在读取本地记录…</p>
 }
 
-function Home({ open }: { open: (id: string, retest?: boolean, duplicate?: boolean) => void }) {
+function Home({ open, train }: { open: (id: string, retest?: boolean, duplicate?: boolean) => void; train: (id: string) => void }) {
   const [transcript, setTranscript] = useState('')
   const activity = useLoad<{ sessions: Summary[] }>('/api/sessions')
   const action = useAction()
@@ -90,7 +92,8 @@ function Home({ open }: { open: (id: string, retest?: boolean, duplicate?: boole
     event.preventDefault()
     void action.run(async () => {
       const saved = await post<{ session: { id: string }; duplicate: boolean }>('/api/sessions', { transcript })
-      open(saved.session.id, false, saved.duplicate)
+      if (saved.duplicate) open(saved.session.id, false, true)
+      else train(saved.session.id)
     })
   }
   return <>
@@ -120,8 +123,8 @@ function Home({ open }: { open: (id: string, retest?: boolean, duplicate?: boole
   </>
 }
 
-function SessionView({ id, duplicate, config, goHome, goRetest }: {
-  id: string; duplicate: boolean; config?: Config; goHome: () => void; goRetest: () => void
+function SessionView({ id, duplicate, config, goHome, goRetest, goTrain }: {
+  id: string; duplicate: boolean; config?: Config; goHome: () => void; goRetest: () => void; goTrain: () => void
 }) {
   const endpoint = sessionPath(id)
   const loaded = useLoad<Detail>(endpoint)
@@ -144,7 +147,8 @@ function SessionView({ id, duplicate, config, goHome, goRetest }: {
     })
   }
   return <>
-    <p className="step">单项 / 讲述已经发生的事</p>
+    <p className="step">原记录 / 单项过去时</p>
+    <button className="secondary" onClick={goTrain}>在专项练习中标注此转录</button>
     {duplicate && <p className="notice" role="status">检测到相同的转录，已打开原记录，没有新增计数。</p>}
     <ErrorNotice text={loaded.error || action.error} retry={loaded.error ? loaded.reload : undefined} />
     {!detail.card ? <Panel step="02 / 找一个问题" title="核对原句和改法">
@@ -184,7 +188,7 @@ function SessionView({ id, duplicate, config, goHome, goRetest }: {
     </Panel>}
     <section className="remove">
       {confirmDelete ? <>
-        <span>删除这段原文、练习和复测？</span>
+        <span>删除这段原文、练习和复测？如果这是对应录音的最后一个转录快照，也会删除原音。</span>
         <button className="link danger" disabled={action.busy} onClick={() => {
           void action.run(async () => { await api(endpoint, { method: 'DELETE' }); goHome() })
         }}>确认删除</button><button className="link" onClick={() => setConfirmDelete(false)}>取消</button>
@@ -245,16 +249,24 @@ function App() {
     setView({ kind: retest ? 'retest' : 'detail', id })
   }
   const change = (next: () => void) => { next(); window.scrollTo(0, 0) }
+  const train = (sessionId?: string) => change(() => setView({ kind: 'training', sessionId }))
   return <main>
     <nav aria-label="站点导航"><button className="brand link" onClick={() => change(home)}>Speaking Lab</button>
-      <span className="version">单项训练 / v0.1</span></nav>
-    {view.kind === 'home' ? <Home open={(...args) => change(() => open(...args))} />
+      <span className="version">本地口语训练</span></nav>
+    <div className="app-sections" role="group" aria-label="模块">
+      <button className="secondary" aria-pressed={['home', 'detail', 'retest'].includes(view.kind)} onClick={() => change(home)}>文本与旧记录</button>
+      <button className="secondary" aria-pressed={view.kind === 'training'} onClick={() => train()}>专项练习</button>
+      <button className="secondary" aria-pressed={view.kind === 'recordings'} onClick={() => change(() => setView({ kind: 'recordings' }))}>录音回放</button>
+    </div>
+    {view.kind === 'home' ? <Home open={(...args) => change(() => open(...args))} train={train} />
+      : view.kind === 'training' ? <Training key={view.sessionId ?? 'training'} sessionId={view.sessionId} />
+      : view.kind === 'recordings' ? <Recordings onTrain={train} />
       : <><button className="link back" onClick={() => change(home)}>← 返回记录</button>
         {view.kind === 'detail'
           ? <SessionView key={view.id} id={view.id} duplicate={duplicate} config={config} goHome={() => change(home)}
-            goRetest={() => change(() => open(view.id, true))} />
+            goRetest={() => change(() => open(view.id, true))} goTrain={() => train(view.id)} />
           : <Retest key={view.id} id={view.id} goHome={() => change(home)} />}</>}
-    <footer>转录和记录保存在本地。只有你明确同意并点击分析，才会送出转录。</footer>
+    <footer>录音和训练记录保存在运行此服务的电脑上。可选 AI 建议只有经你明确同意才发送转录。</footer>
   </main>
 }
 

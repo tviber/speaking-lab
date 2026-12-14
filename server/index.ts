@@ -5,7 +5,10 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { createApp } from './app.ts'
 import { createStore } from './store.ts'
+import { createRecordingRoutes } from './recordings.ts'
+import { startUploadServer } from './upload.ts'
 import { openAI } from './openai.ts'
+import { openAITraining } from './training-candidates.ts'
 
 const dbPath = resolve(process.env.SPEAKING_DB_PATH || '.data/speaking-lab.sqlite')
 const port = Number(process.env.PORT || 3000)
@@ -18,7 +21,17 @@ mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 })
 const store = createStore(dbPath)
 const key = process.env.OPENAI_API_KEY?.trim()
 const model = process.env.OPENAI_MODEL?.trim()
-const api = createApp({ store, delayHours, assessor: key && model ? openAI(key, model) : undefined })
+const recordings = createRecordingRoutes({
+  dbPath,
+  modelPath: process.env.SPEAKING_ASR_MODEL?.trim() || undefined,
+  python: process.env.SPEAKING_PYTHON?.trim() || undefined,
+})
+const uploadServer = startUploadServer(recordings)
+const api = createApp({
+  store, delayHours, recordings, deleteSession: (id) => recordings.deleteSession(id),
+  assessor: key && model ? openAI(key, model) : undefined,
+  trainingAssessor: key && model ? openAITraining(key, model) : undefined,
+})
 const app = new Hono()
 app.use('*', async (c, next) => {
   const host = c.req.header('Host') ?? ''
@@ -39,6 +52,20 @@ if (existsSync('dist/index.html')) {
 const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port }, () => {
   console.log(`Speaking Lab: http://127.0.0.1:${port} (${key && model ? 'optional AI enabled' : 'manual mode'})`)
 })
-const stop = () => server.close(() => { store.close(); process.exit(0) })
+let stopping = false
+const stop = async () => {
+  if (stopping) return
+  stopping = true
+  async function close(listener: typeof server | typeof uploadServer) {
+    if (!listener) return
+    await new Promise<void>(resolve => {
+      listener.close(() => resolve())
+      if ('closeIdleConnections' in listener) listener.closeIdleConnections()
+    })
+  }
+  await Promise.all([close(server), close(uploadServer)])
+  await recordings.close()
+  store.close()
+}
 process.once('SIGINT', stop)
 process.once('SIGTERM', stop)

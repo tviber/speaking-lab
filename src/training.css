@@ -1,0 +1,9 @@
+.training-page { margin-top: 16px; overflow-wrap: anywhere; }
+.training-page select, .training-page input[type=text] {
+  display: block; font: inherit; font-weight: normal; color: inherit; background: white;
+  border: 1px solid #aabbb0; border-radius: 8px; padding: 10px;
+  width: 100%; min-width: 0; margin: 5px 0 14px;
+}
+.training-page textarea { font-weight: normal; margin-top: 5px; }
+.training-clip { margin: 0 0 10px; font-size: .92rem; }
+.training-page .history-button > span:first-child { min-width: 0; }

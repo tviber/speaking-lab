@@ -58,3 +58,7 @@ footer { margin: 24px 0 36px; padding-top: 11px; border-top: 1px solid var(--lin
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .record-link { font-size: 13px; min-height: 30px; margin-bottom: 7px; }
+
+.app-sections { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0 1.25rem; }
+.app-sections button { margin: 0; }
+.app-sections button[aria-pressed="true"] { border-color: currentColor; font-weight: 700; }

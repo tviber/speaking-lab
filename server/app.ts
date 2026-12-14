@@ -1,5 +1,7 @@
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { createTrainingRoutes } from './training.ts'
+import type { TrainingAssessor } from './training-candidates.ts'
 import {
   InputError, OUTCOMES, TRAINING, checkEvidence, ownSpeech, record, validateAssessment,
 } from './domain.ts'
@@ -9,15 +11,18 @@ import type { Card, Store } from './store.ts'
 type Options = {
   store: Store
   assessor?: Assessor
+  trainingAssessor?: TrainingAssessor
   clock?: () => Date
   delayHours?: number
+  recordings?: Hono
+  deleteSession?: (id: string) => boolean
 }
 
-export function createApp({ store, assessor, clock = () => new Date(), delayHours = 72 }: Options) {
+export function createApp({ store, assessor, trainingAssessor, clock = () => new Date(), delayHours = 72, recordings, deleteSession }: Options) {
   const app = new Hono()
   const pending = new Set<string>()
   const now = () => clock().toISOString()
-  const invalid = (error: string, status: 400 | 404 | 409 | 413 | 415 | 502 | 503) =>
+  const invalid = (error: string, status: 400 | 403 | 404 | 409 | 413 | 415 | 502 | 503) =>
     Response.json({ error }, { status })
   const notFound = () => invalid('没有找到这次会话或练习。', 404)
   const cardConflict = () => invalid('这次会话已保存练习。', 409)
@@ -27,6 +32,8 @@ export function createApp({ store, assessor, clock = () => new Date(), delayHour
 
   app.use('/api/*', async (c, next) => {
     c.header('Cache-Control', 'no-store')
+    c.header('Cross-Origin-Resource-Policy', 'same-origin')
+    if (c.req.header('Sec-Fetch-Site') === 'cross-site') return invalid('只允许本机页面访问。', 403)
     if (!['GET', 'HEAD'].includes(c.req.method)) {
       const origin = c.req.header('Origin')
       if (origin) {
@@ -41,10 +48,14 @@ export function createApp({ store, assessor, clock = () => new Date(), delayHour
           return c.json({ error: '只允许本机页面写入。' }, 403)
         }
       }
-      if (c.req.method === 'POST' &&
+    }
+    await next()
+  })
+  if (recordings) app.route('/api/recordings', recordings)
+  app.use('/api/*', async (c, next) => {
+    if (c.req.method === 'POST' &&
           c.req.header('Content-Type')?.split(';')[0]?.trim() !== 'application/json') {
-        return invalid('请使用 JSON 请求。', 415)
-      }
+      return invalid('请使用 JSON 请求。', 415)
     }
     await next()
   })
@@ -80,7 +91,8 @@ export function createApp({ store, assessor, clock = () => new Date(), delayHour
       training: TRAINING,
     })
   })
-  app.delete('/api/sessions/:id', (c) => store.delete(c.req.param('id')) ? c.body(null, 204) : notFound())
+  app.delete('/api/sessions/:id', (c) =>
+    (deleteSession ?? store.delete)(c.req.param('id')) ? c.body(null, 204) : notFound())
 
   app.post('/api/sessions/:id/analyze', async (c) => {
     const id = c.req.param('id')
@@ -149,6 +161,7 @@ export function createApp({ store, assessor, clock = () => new Date(), delayHour
     if (card.outcome && card.outcome !== value) return invalid('复测结果已经保存，不能覆盖。', 409)
     return c.json(result(store.outcome(id, value as Outcome)))
   })
+  app.route('/api/training', createTrainingRoutes(store.database, { clock, delayHours, trainingAssessor }))
   app.all('/api/*', (c) => c.json({ error: '没有这个接口。' }, 404))
   return app
 }

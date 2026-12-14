@@ -43,6 +43,7 @@ export function createStore(path: string) {
     return saved && { result: JSON.parse(saved.result) as Assessment, model: saved.model, rubric: saved.rubric }
   }
   return {
+    database: db,
     close: () => db.close(),
     session,
     card,

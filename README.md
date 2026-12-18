@@ -4,7 +4,7 @@
 
 - **Svelte 5 + Vite + Vercel UI SDK**：录音校对、训练目标、复测。
 - **Bun + Hono + bun:sqlite**：单个服务同时提供网页和 API；原生 SQL，媒体保存在私有目录。
-- Android、自动说话人区分不在这一版。Cohere 本机 ASR 和文本 LLM 都是可选的，不配置也能完整训练。
+- [Android 安装与每日对话](docs/voice.md)。支持离线回听、按量实时通话、模型管理和双手机导入。导入音频需自行确认说话人。Cohere 本机 ASR 和文本 LLM 都是可选的，不配置也能完整训练。
 
 ## 启动
 

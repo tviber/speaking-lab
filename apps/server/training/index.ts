@@ -23,6 +23,7 @@ type Options = {
   clock?: () => Date
   delayHours?: number
   assessor?: Assessor
+  coaching?: (id: unknown, model: unknown) => Assessor | undefined
 }
 type ProblemStatus = 400 | 404 | 409 | 413 | 415 | 502 | 503
 class Problem extends Error {
@@ -57,7 +58,7 @@ function presentAttempt(attempt: Attempt): Attempt {
   return { id, dueAt, prompt, response: null, outcome: null }
 }
 
-export function createTraining({ db, resolveSegment, clock = () => new Date(), delayHours = 72, assessor }: Options) {
+export function createTraining({ db, resolveSegment, clock = () => new Date(), delayHours = 72, assessor, coaching }: Options) {
   if (!Number.isFinite(delayHours) || delayHours < 0 || delayHours > 720) throw new Error('Invalid retest delay')
   initTraining(db)
   const app = new Hono()
@@ -216,8 +217,10 @@ export function createTraining({ db, resolveSegment, clock = () => new Date(), d
   })
 
   app.post('/candidates', async c => {
-    if (!assessor) throw new Problem(503, '未配置 AI 服务，可以手动添加。')
     const input = fields(await c.req.json())
+    const review = input.provider === undefined && input.model === undefined
+      ? assessor : coaching?.(input.provider,input.model)
+    if (!review) throw new Problem(503, '评测模型不可用，请检查服务设置或手动添加。')
     if (input.consent !== true) throw new Problem(400, '请先同意将选中的文本发送给评测服务。')
     const source = parseSource(input.source)
     const key = JSON.stringify(source)
@@ -226,7 +229,7 @@ export function createTraining({ db, resolveSegment, clock = () => new Date(), d
     if (pending.has(key) || pending.size >= 2) throw new Problem(409, '正在生成建议，请稍后再试。')
     pending.add(key)
     try {
-      const items = parseCandidates(await assessor(text), text)
+      const items = parseCandidates(await review(text), text).slice(0,2)
       if (readSource(source).text !== text) throw new Problem(409, '原文已发生变化，请重新分析。')
       return c.json({ items })
     } catch (error) {

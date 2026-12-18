@@ -1,3 +1,4 @@
+import { voiceSocket } from './live.ts'
 import { createApp } from './app.ts'
 import { createAssessor } from './training/index.ts'
 
@@ -12,6 +13,7 @@ if ((env.SPEAKING_LLM_KEY || env.SPEAKING_LLM_MODEL || env.SPEAKING_LLM_BASE_URL
     !(env.SPEAKING_LLM_KEY && env.SPEAKING_LLM_MODEL)) throw new Error('Set both SPEAKING_LLM_KEY and SPEAKING_LLM_MODEL.')
 const maxBytes = integer('SPEAKING_MAX_AUDIO_MIB', 128, 1, 256) * 1024 * 1024
 const system = createApp({
+  keys: { dashscope: env.DASHSCOPE_API_KEY, workspace: env.DASHSCOPE_WORKSPACE_ID, openai: env.OPENAI_API_KEY },
   dataDir: env.SPEAKING_DATA_DIR || '.speaking-lab-v3',
   publicOrigin: env.SPEAKING_PUBLIC_ORIGIN || undefined,
   password: env.SPEAKING_PASSWORD || undefined,
@@ -27,6 +29,7 @@ const system = createApp({
   }
 })
 const server = Bun.serve({
+  websocket: voiceSocket,
   hostname: '127.0.0.1', port: integer('SPEAKING_PORT',4317,1,65535), fetch: system.app.fetch,
   maxRequestBodySize: Math.max(maxBytes, 8 * 1024 * 1024), idleTimeout: 60
 })

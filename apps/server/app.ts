@@ -5,8 +5,11 @@ import { createAccess } from './auth.ts'
 import { acquireDataLock, openDatabase } from './storage.ts'
 import { createMedia } from './media/index.ts'
 import { createTraining, deleteRecordingEvidence } from './training/index.ts'
+import { createProviders, type Credentials } from './providers.ts'
+import { liveRoute, type Connect } from './live.ts'
 
 type Options = {
+  keys?: Credentials; connect?: Connect; catalog?: Parameters<typeof createProviders>[2]
   dataDir: string; clock?: () => Date; delayHours?: number; password?: string; publicOrigin?: string;
   loopbackDevOrigin?: string; distDir?: string; assessor?: (text: string) => Promise<unknown>
   media?: Omit<Parameters<typeof createMedia>[0], 'db' | 'dataDir' | 'onDelete'>
@@ -22,7 +25,8 @@ export function createApp(options: Options) {
       const {routes, start, stop, resolveSegment} = createMedia({
         ...options.media, db, dataDir, onDelete: id => deleteRecordingEvidence(db,id)
       })
-      const training = createTraining({db, clock, delayHours, assessor, resolveSegment})
+      const providers = createProviders(db, options.keys, options.catalog)
+      const training = createTraining({db, clock, delayHours, assessor, resolveSegment, coaching: providers.coaching})
       const app = new Hono()
       app.use('*', async (c, next) => {
         c.header('Cache-Control', 'no-store')
@@ -51,6 +55,8 @@ export function createApp(options: Options) {
         await next()
       })
       app.post('/api/logout', access.logout)
+      app.route('/api/providers', providers.routes)
+      app.get('/api/live', liveRoute(providers.voice,access.authenticated,publicOrigin ?? options.loopbackDevOrigin,options.connect))
       app.route('/api/training', training)
       app.route('/api/recordings', routes)
       app.all('/api/*', c => c.json({error:'找不到接口。'},404))

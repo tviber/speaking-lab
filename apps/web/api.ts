@@ -6,7 +6,7 @@ export const recordingPath = '/api/recordings'
 export const trainingPath = '/api/training'
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, init)
+  const response = await fetch(path, { ...init, redirect: 'error' })
   if (response.status === 401 && path !== '/api/login') window.dispatchEvent(new Event('sessionexpired'))
   if (response.status === 204) return undefined as T
   if (!response.ok) {

@@ -427,3 +427,23 @@ test('an offline ASR outage leaves playable audio and manual work intact through
   const reviewed = await json<Page<Segment>>(call(path + '/transcripts/' + manual.id + '/segments'))
   expect(reviewed.items).toMatchObject([{ text: 'Um, one more time.' }])
 }, 15_000)
+
+test('provider edits and voice upgrades require workspace session, exact Origin and an enabled voice model', async () => {
+  const password = 'test-password-12345', publicOrigin = 'https://lab.example.org'
+  const { call, post } = fixture({ password, publicOrigin, keys:{ dashscope:'sk-no-requests' } })
+  const path = '/live?model=qwen-audio-3.1-realtime-flash&topic=0'
+  expect((await call('/providers')).status).toBe(401)
+  expect((await call(path)).status).toBe(401)
+  const login = await post('/login',{password})
+  const cookie = login.headers.get('set-cookie')!.split(';')[0]
+  const response = await call('/providers/dashscope',{headers:{cookie}})
+  const provider = await response.text()
+  expect(provider).not.toContain('sk-no-requests')
+  expect((await call(path,{headers:{cookie,Origin:'https://other.example.org'}})).status).toBe(403)
+  expect((await call(path,{headers:{cookie}})).status).toBe(426)
+  const data = {name:'百炼',revision:0,enabled:false,models:JSON.parse(provider).models}
+  expect((await post('/providers/dashscope',data,{cookie},'PUT')).status).toBe(200)
+  expect((await call(path,{headers:{cookie,Upgrade:'websocket'}})).status).toBe(400)
+  await post('/logout',{},{cookie})
+  expect((await post('/providers/dashscope/sync',{},{cookie})).status).toBe(401)
+})

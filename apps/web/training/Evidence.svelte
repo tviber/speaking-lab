@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { send, trainingPath, type Selection } from '../api'
+  import { type Provider, kind as capability } from '../../../packages/protocol/providers'
+  import { api, send, trainingPath, type Selection } from '../api'
   import { operation, pages } from '../requests.svelte'
   import type { Goal, GoalKind, Theme, Candidate } from '../../../packages/protocol'
   import { kinds, themes } from './labels'
@@ -10,6 +11,8 @@
   const goals = pages<Goal>(() => trainingPath + '/goals', 30)
   const save = operation()
   const ai = operation()
+  let reviewers = $state.raw<{provider: string; model: string; label: string}[]>([])
+  let reviewer = $state(-1)
   let consent = $state(false)
   let candidates = $state.raw<Candidate[]>()
   let quote = $state(untrack(() => selection.text.length <= 320 ? selection.text : ''))
@@ -26,7 +29,8 @@
     void ai.run(async () => {
       candidates = undefined
       consent = false
-      const result = await send<{ items: Candidate[] }>(trainingPath + '/candidates', { source: selection.source, expectedText: selection.text, consent: true })
+      const selected = reviewers[reviewer]
+      const result = await send<{ items: Candidate[] }>(trainingPath + '/candidates', { source: selection.source, expectedText: selection.text, consent: true, provider:selected?.provider, model:selected?.model })
       candidates = result.items
     })
   }
@@ -44,7 +48,16 @@
       location.hash = 'goals/' + result.goalId
     })
   }
-  onMount(() => { void goals.first() })
+  onMount(() => {
+    void goals.first()
+    void ai.run(async () => {
+      const list = await api<Provider[]>('/api/providers')
+      reviewers = list.filter(p => p.enabled && p.configured).flatMap(p =>
+        p.models.filter(m => m.selected && capability(m) === 'text').map(m =>
+          ({provider:p.id, model:m.id, label:p.id + ' · ' + m.id})))
+      if (!aiAvailable && reviewers.length) reviewer = 0
+    })
+  })
 </script>
 
 <a href={selection.source.type === 'text' ? '#samples' : '#recordings'}>← 返回素材</a>
@@ -52,8 +65,14 @@
 <section class="panel stack">
   <h2>我的原话</h2>
   <blockquote lang="en">{selection.text}</blockquote>
-  {#if aiAvailable}
-    <label class="check"><input type="checkbox" bind:checked={consent} disabled={ai.busy} />同意仅将上面的文字发送给配置的 AI 服务，不发送录音。</label>
+  {#if aiAvailable || reviewers.length}
+    <label>文字评测模型
+      <select bind:value={reviewer} disabled={ai.busy} onchange={() => { consent = false; candidates = undefined }}>
+        {#if aiAvailable}<option value={-1}>服务器默认模型</option>{/if}
+        {#each reviewers as r,i (r.label)}<option value={i}>{r.label}</option>{/each}
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" bind:checked={consent} disabled={ai.busy} />同意仅发送以上文字，生成最多两条建议，可能产生费用。</label>
     <button class="fit" disabled={!consent || ai.busy} onclick={suggest}>{ai.busy ? '分析中…' : '生成候选目标'}</button>
     {#if ai.error}<p role="alert" class="error">{ai.error}</p>{/if}
     {#if candidates}

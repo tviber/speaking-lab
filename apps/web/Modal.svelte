@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@ui-sdk/svelte/dialog'
-  let { label, title = label, description, children, buttonClass = 'primary' }: {
-    label: string; title?: string; description: string; children: Snippet; buttonClass?: string
+  let { label, title = label, description, children, trigger, buttonClass = 'primary' }: {
+    label: string; title?: string; description: string; children: Snippet; trigger?: Snippet; buttonClass?: string
   } = $props()
 </script>
 
 <Dialog>
-  <DialogTrigger class={buttonClass}>{label}</DialogTrigger>
+  <DialogTrigger class={buttonClass}>{#if trigger}{@render trigger()}{:else}{label}{/if}</DialogTrigger>
   <DialogBackdrop class="shade" />
   <DialogContent class="dialog">
     <div class="row between">

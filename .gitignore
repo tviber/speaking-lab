@@ -9,3 +9,8 @@ dist/
 *.gguf
 test-results/
 playwright-report/
+
+dist-android/
+*.jks
+*.p12
+*.keystore

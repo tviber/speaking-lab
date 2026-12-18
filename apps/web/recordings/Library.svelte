@@ -1,56 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, captures, date, recordingPath, tasks, time } from '../api'
-  import type { Recording, Capture, Task } from '../../../packages/protocol'
-  import { operation, pages } from '../requests.svelte'
-  import Modal from '../Modal.svelte'
+  import { captures, date, recordingPath, tasks, time } from '../api'
+  import type { Recording } from '../../../packages/protocol'
+  import { pages } from '../requests.svelte'
+  import Import from './Import.svelte'
   import Pager from '../Pager.svelte'
 
   const list = pages<Recording>(() => recordingPath)
-  const action = operation()
-  let capture = $state<Capture>('duplex')
-  let task = $state<Task | ''>('')
-  const statuses = { ready: '可校对', failed: '处理失败', queued: '排队中', processing: '处理中' }
 
-  function upload(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
-    event.preventDefault()
-    const file = new FormData(event.currentTarget).get('recording')
-    if (!(file instanceof File)) return
-    void action.run(async () => {
-      const result = await api<Recording>(recordingPath, {
-        method: 'POST', body: file,
-        headers: {
-          'Content-Type': file.type.startsWith('audio/') ? file.type : 'application/octet-stream',
-          'X-Filename': encodeURIComponent(file.name), 'X-Capture': capture,
-          ...(task ? { 'X-Task': task } : {}),
-        },
-      })
-      location.hash = 'recordings/' + result.id
-    })
-  }
+  const statuses = { ready: '可校对', failed: '处理失败', queued: '排队中', processing: '处理中' }
   onMount(() => { void list.first() })
 </script>
 
 <div class="heading">
   <div><h1>录音库</h1><p>回听原音，校对自己的发言，再挑一句练习。</p></div>
-  <Modal label="导入录音" description="支持 WAV、M4A、MP3、FLAC、Ogg 和 WebM。重复录音会打开已有记录。">
-    <form class="stack" onsubmit={upload}>
-      <label>选择录音<input name="recording" required type="file" accept="audio/*,.m4a,.webm,.ogg,.flac" /></label>
-      <label>录音模式
-        <select bind:value={capture}>
-          {#each Object.entries(captures) as [value, label]}<option {value}>{label}</option>{/each}
-        </select>
-      </label>
-      <label>录音任务
-        <select bind:value={task}>
-          <option value="">自由聊天，不计入趋势</option>
-          {#each Object.entries(tasks) as [value, label]}<option {value}>{label}</option>{/each}
-        </select>
-      </label>
-      {#if action.error}<p role="alert" class="error">{action.error}</p>{/if}
-      <button class="primary" disabled={action.busy}>{action.busy ? '正在上传…' : '开始导入'}</button>
-    </form>
-  </Modal>
+  <Import />
 </div>
 <section class="panel">
   <div class="row between"><h2>最近录音</h2><button class="plain" disabled={list.busy} onclick={list.reload}>刷新</button></div>
